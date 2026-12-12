@@ -1,0 +1,19 @@
+configuration:
+  servers:
+    name: NetXMS servers
+    description: Enter the addresses of the NetXMS servers or proxies that poll this agent.
+  listen_address:
+    name: Listen address
+    description: Use * for all interfaces or enter a local address.
+  listen_port:
+    name: Listen port
+    description: Enter the TCP port for direct agent connections.
+  shared_secret:
+    name: Shared secret
+    description: Use the same secret in the NetXMS node properties.
+  sensor_profile:
+    name: Sensor profile
+    description: Select auto, macmini7_1, custom, or off.
+  sensor_config:
+    name: Custom sensor configuration
+    description: Enter the full JSON profile for custom mode. Leave this blank to use sensors.json.
