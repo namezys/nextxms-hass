@@ -16,10 +16,10 @@ configuration:
     description: Use the same secret in the NetXMS node properties.
   base_config:
     name: Base agent configuration
-    description: Enter the full NetXMS base configuration. Remove this option to use base.conf.
+    description: For multiline input, use Edit in YAML. Remove this option to load base.conf.
   sensor_profile:
     name: Sensor profile
     description: Select auto, macmini7_1, custom, or off.
   sensor_filter:
     name: Custom jq filter
-    description: Enter the jq filter for custom mode. Leave this blank to use sensors.jq.
+    description: For multiline input, use Edit in YAML. In custom mode, leave this field blank to load sensors.jq.
