@@ -5,6 +5,7 @@ Select a built-in profile in **Configuration**. To modify one, copy the complete
 
 | Profile | Setting | Hardware |
 | ------- | ------- | -------- |
+| [Auto](auto.jq) | `auto` (default) | Any host where `sensors -j` reports temperatures or fan speeds |
 | [Macmini7,1](macmini7_1.jq) | `macmini7_1` | Intel Mac mini with DMI model `Macmini7,1` |
 
 ## Macmini7,1

@@ -104,7 +104,7 @@ def load_sensor_filter(options: dict[str, object]) -> str | None:
     """Get jq source from the selected profile."""
     match options.get("sensor_profile", "auto"):
         case "auto":
-            return (APP / "sensors.jq").read_text()
+            return (APP / "profiles" / "auto.jq").read_text()
         case "macmini7_1":
             if HOST_MODEL.read_text().strip() != "Macmini7,1":
                 raise ValueError(
