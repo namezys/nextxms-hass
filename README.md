@@ -10,6 +10,18 @@
 4. Select **NetXMS Agent** and install it.
 5. Follow the [configuration guide](netxms_agent/DOCS.md) before you start the app.
 
+### Full disk access and SMART monitoring
+
+Home Assistant Supervisor lets administrators turn off **Protection mode** in the Home Assistant interface.
+For full disk access and SMART monitoring, follow these steps.
+
+1. Sign in to Home Assistant as an administrator.
+2. Open the **Info** tab for **NetXMS Agent**.
+   On `hass.home.namezys.com`, use [this installation's Info tab][agent-info].
+3. Turn off **Protection mode** only for this installation of **NetXMS Agent**.
+
+[agent-info]: https://hass.home.namezys.com/hassio/addon/e504e711_netxms_agent/info
+
 ## HAOS Sensors template
 
 Use the [HAOS Sensors template](templates/haos-sensors.xml) to collect temperatures and fan speeds automatically.
