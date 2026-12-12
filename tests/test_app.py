@@ -47,6 +47,19 @@ class AppTest(AppFixture):
         self.assertIn("[Core]", disabled.stderr)
         self.assertNotIn("def readings:", disabled.stderr)
 
+    def test_debug_log_shows_invalid_profile(self):
+        for level in ("debug", "trace"):
+            with self.subTest(level=level):
+                result = self.start(
+                    log_level=level, sensor_profile="custom", sensor_filter="["
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                profile = (self.runtime / "profile.jq").read_text()
+                self.assertIn(profile, result.stderr)
+                self.assertIn("syntax error", result.stderr)
+                config = (self.runtime / "nxagentd.conf").read_text()
+                self.assertNotIn("ExternalDataProvider", config)
+
     def test_regular_log_levels(self):
         for level in ("info", "notice", "warning", "error", "fatal"):
             with self.subTest(level=level):
@@ -56,6 +69,8 @@ class AppTest(AppFixture):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 config = (self.runtime / "nxagentd.conf").read_text()
                 self.assertIn("DebugLevel=0\n", config)
+                self.assertNotIn("def readings:", result.stderr)
+                self.assertNotIn("syntax error", result.stderr)
                 self.assertNotIn("[Core]", result.stderr)
                 if level in {"error", "fatal"}:
                     self.assertEqual(result.stderr, "")

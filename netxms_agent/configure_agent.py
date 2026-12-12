@@ -146,6 +146,7 @@ def sensor_config(options: dict[str, object]) -> str:
         module = RUNTIME / "profile.jq"
         profile = f"def readings:\n{source}\n;\n{adapter}"
         module.write_text(profile)
+        LOGGER.debug("%s\n%s", module, profile)
         result = subprocess.run(
             ["jq", "-L", str(RUNTIME), 'include "profile"; discovery_table'],
             stdin=subprocess.DEVNULL,
@@ -166,7 +167,6 @@ def sensor_config(options: dict[str, object]) -> str:
     ) as error:
         LOGGER.warning("Sensor collection is off. %s", error)
         return ""
-    LOGGER.debug("%s\n%s", module, profile)
     return SENSOR_CONFIG
 
 

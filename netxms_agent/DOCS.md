@@ -44,14 +44,15 @@ keeps its identity and local database in `/data/netxms`. See the [NetXMS agent s
 | `error`   | ERROR        | 0                  | Errors |
 | `fatal`   | CRITICAL     | 0                  | Errors |
 
-NetXMS has no separate fatal severity. The app filters standard NetXMS text records on stdout at `warning`, `error`,
-and `fatal`. It keeps unmarked lines and stderr output.
+NetXMS has no separate fatal severity. The app filters standard NetXMS text records on stdout at `info` and less
+verbose levels. It keeps unmarked lines and stderr output.
 
 **Caution:** The debug and trace logs include the full text of custom jq filters.
 The app masks `SharedSecret` in the configuration preview and omits the contents of `base.conf`.
 
 Set **Log level** to `debug` or `trace`. Restart the app and open **Log**.
-Before agent startup, the app prints the active `profile.jq`, if available, and the generated `nxagentd.conf`.
+The app prints the generated `profile.jq` before it checks the syntax. If the check fails, the log includes the jq error.
+The app prints `nxagentd.conf` before agent startup.
 Set the level back to `info` after inspection.
 
 ## Replace the base agent configuration
