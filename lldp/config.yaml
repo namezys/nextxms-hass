@@ -1,0 +1,27 @@
+name: LLDP
+slug: lldp
+description: Advertise the Home Assistant OS host to a directly connected switch.
+url: https://github.com/namezys/nextxms-hass/tree/main/lldp
+version: "0.1.0"
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: manual
+init: false
+host_network: true
+host_uts: true
+privileged:
+  - NET_RAW
+  - NET_ADMIN
+options:
+  system_description: Home Assistant OS
+  mode: tx-only
+  log_level: info
+schema:
+  interfaces: str?
+  system_name: str?
+  system_description: str
+  management_address: str?
+  mode: list(tx-only|rx-only|rx-and-tx)
+  log_level: list(trace|debug|info|notice|warning|error|fatal)

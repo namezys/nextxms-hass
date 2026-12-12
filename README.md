@@ -1,16 +1,28 @@
 # NetXMS Apps for Home Assistant
 
-[NetXMS Agent](netxms_agent/DOCS.md) collects host metrics from Home Assistant OS for a NetXMS server.
+Install either app or both. Each app has its own settings and starts independently.
+
+- [NetXMS Agent](netxms_agent/DOCS.md) collects host metrics from Home Assistant OS for a NetXMS server.
+- [LLDP](lldp/DOCS.md) advertises the host to the connected switch so you can identify its physical port.
 
 ## Install
 
 1. Open **Settings > Apps > Install app** in Home Assistant.
 2. Open the menu and select **Repositories**.
 3. Add `https://github.com/namezys/nextxms-hass`.
-4. Select **NetXMS Agent** and install it.
-5. Follow the [configuration guide](netxms_agent/DOCS.md) before you start the app.
+4. Select **NetXMS Agent** or **LLDP** and install it.
+5. Open the **Documentation** tab of the installed app before you start it.
 
-### Full disk access and SMART monitoring
+## LLDP and network topology
+
+The Link Layer Discovery Protocol (LLDP) helps you find the switch port that connects to your Home Assistant host.
+For example, check the switch's LLDP neighbor table before you move a cable or change a port's VLAN.
+The host can advertise its name and management address even if you do not use NetXMS.
+
+NetXMS can use LLDP data to map connections between devices. The app alone does not guarantee a link on the map.
+See [LLDP setup and NetXMS requirements](lldp/DOCS.md#netxms-topology).
+
+## NetXMS Agent disk access and SMART monitoring
 
 Home Assistant Supervisor lets administrators turn off **Protection mode** in the Home Assistant interface.
 For full disk access and SMART monitoring, follow these steps.

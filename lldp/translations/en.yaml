@@ -1,0 +1,19 @@
+configuration:
+  interfaces:
+    name: Network interfaces
+    description: Enter comma-separated lldpd patterns such as en*,!enp2s0. Leave this blank for all physical interfaces.
+  system_name:
+    name: System name
+    description: Leave this blank to advertise the host name of the Home Assistant OS system.
+  system_description:
+    name: System description
+    description: Enter a short description for the switch to display.
+  management_address:
+    name: Management address
+    description: Enter an IPv4 or IPv6 address to advertise. Leave this blank for automatic selection.
+  mode:
+    name: LLDP mode
+    description: Select tx-only to send, rx-only to receive, or rx-and-tx to do both.
+  log_level:
+    name: Log level
+    description: Select debug or trace to see the generated LLDP configuration before startup.
