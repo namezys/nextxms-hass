@@ -1,4 +1,7 @@
 configuration:
+  log_level:
+    name: Log level
+    description: Select debug or trace to see the generated agent configuration and active jq profile before startup.
   servers:
     name: NetXMS servers
     description: Enter the addresses of the NetXMS servers or proxies that poll this agent.

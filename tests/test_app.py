@@ -17,6 +17,51 @@ class AppTest(AppFixture):
     def test_generated_config(self):
         self.check_generated_config(FIXTURES)
 
+    def test_debug_log_shows_generated_files(self):
+        options = {
+            "shared_secret": "example'password",
+            "base_config": "[Core]\nSharedSecret=private-value\n",
+            "sensor_profile": "custom",
+            "sensor_filter": "[]",
+        }
+        default = self.start(**options)
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertNotIn("[Core]", default.stderr)
+        self.assertNotIn("def readings:", default.stderr)
+
+        for level, depth in (("debug", 5), ("trace", 9)):
+            with self.subTest(level=level):
+                result = self.start(log_level=level, **options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                profile = (self.runtime / "profile.jq").read_text()
+                config = (self.runtime / "nxagentd.conf").read_text()
+                self.assertIn(f"DebugLevel={depth}\n", config)
+                self.assertIn(profile, result.stderr)
+                masked = config.replace("'example''password'", "********")
+                self.assertIn(masked, result.stderr)
+                self.assertNotIn("password", result.stderr)
+                self.assertNotIn("private-value", result.stderr)
+
+        disabled = self.start(log_level="debug", sensor_profile="off")
+        self.assertEqual(disabled.returncode, 0, disabled.stderr)
+        self.assertIn("[Core]", disabled.stderr)
+        self.assertNotIn("def readings:", disabled.stderr)
+
+    def test_regular_log_levels(self):
+        for level in ("info", "notice", "warning", "error", "fatal"):
+            with self.subTest(level=level):
+                result = self.start(
+                    log_level=level, sensor_profile="custom", sensor_filter="["
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                config = (self.runtime / "nxagentd.conf").read_text()
+                self.assertIn("DebugLevel=0\n", config)
+                self.assertNotIn("[Core]", result.stderr)
+                if level in {"error", "fatal"}:
+                    self.assertEqual(result.stderr, "")
+                else:
+                    self.assertIn("WARNING", result.stderr)
+
     def test_empty_server_list_fails(self):
         self.assertNotEqual(self.start(servers=[]).returncode, 0)
 

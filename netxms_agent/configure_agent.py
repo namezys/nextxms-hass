@@ -14,6 +14,15 @@ CUSTOM_FILTER = Path("/config/sensors.jq")
 HOST_MODEL = Path("/sys/class/dmi/id/product_name")
 MAX_SECRET_LENGTH = 88
 LOGGER = logging.getLogger(__name__)
+LOG_LEVELS = {
+    "trace": (logging.DEBUG, 9),
+    "debug": (logging.DEBUG, 5),
+    "info": (logging.INFO, 0),
+    "notice": (logging.INFO, 0),
+    "warning": (logging.WARNING, 0),
+    "error": (logging.ERROR, 0),
+    "fatal": (logging.CRITICAL, 0),
+}
 
 SENSOR_CONFIG = (
     "\n[ExternalDataProvider/sensors]\n"
@@ -32,7 +41,7 @@ SENSOR_CONFIG = (
 )
 
 
-def core_config(options: dict[str, object]) -> str:
+def core_config(options: dict[str, object], debug_level: int) -> str:
     """Render the connection and runtime settings for NetXMS."""
     servers = options.get("servers")
     if (
@@ -76,6 +85,7 @@ def core_config(options: dict[str, object]) -> str:
         f"ListenPort={port}",
         f"DataDirectory={DATA}",
         "LogFile={stdout}",
+        f"DebugLevel={debug_level}",
         f"ConfigIncludeDir={RUNTIME / 'conf.d'}",
         "RequireEncryption=yes",
         "EnableActions=no",
@@ -134,15 +144,19 @@ def sensor_config(options: dict[str, object]) -> str:
             raise ValueError("The sensor filter is empty.")
         adapter = (APP / "discovery.jq").read_text()
         module = RUNTIME / "profile.jq"
-        module.write_text(f"def readings:\n{source}\n;\n{adapter}")
+        profile = f"def readings:\n{source}\n;\n{adapter}"
+        module.write_text(profile)
         result = subprocess.run(
             ["jq", "-L", str(RUNTIME), 'include "profile"; discovery_table'],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
             timeout=5,
             check=False,
         )
         if result.returncode:
+            LOGGER.debug("%s", result.stderr)
             raise ValueError("Check the jq sensor filter syntax.")
     except (
         OSError,
@@ -152,6 +166,7 @@ def sensor_config(options: dict[str, object]) -> str:
     ) as error:
         LOGGER.warning("Sensor collection is off. %s", error)
         return ""
+    LOGGER.debug("%s\n%s", module, profile)
     return SENSOR_CONFIG
 
 
@@ -160,13 +175,25 @@ def write_config():
     options = json.loads(OPTIONS.read_text())
     if not isinstance(options, dict):
         raise TypeError("The App options must contain a JSON object.")
-    config = core_config(options)
+    level = options.get("log_level", "info")
+    if not isinstance(level, str) or level not in LOG_LEVELS:
+        raise ValueError("Select a valid log level.")
+    python_level, debug_level = LOG_LEVELS[level]
+    LOGGER.setLevel(python_level)
+    config = core_config(options, debug_level)
     base_config = load_base_config(options)
     includes = RUNTIME / "conf.d"
     includes.mkdir(parents=True, exist_ok=True)
     (includes / "base.conf").write_text(base_config)
     DATA.mkdir(parents=True, exist_ok=True)
-    (RUNTIME / "nxagentd.conf").write_text(config + sensor_config(options))
+    config += sensor_config(options)
+    config_path = RUNTIME / "nxagentd.conf"
+    config_path.write_text(config)
+    LOGGER.debug(
+        "%s\n%s",
+        config_path,
+        re.sub(r"(?m)^SharedSecret=.*$", "SharedSecret=********", config),
+    )
 
 
 if __name__ == "__main__":
@@ -175,5 +202,5 @@ if __name__ == "__main__":
     try:
         write_config()
     except (OSError, TypeError, ValueError) as error:
-        LOGGER.error("Cannot configure the NetXMS agent. %s", error)
+        LOGGER.critical("Cannot configure the NetXMS agent. %s", error)
         raise SystemExit(1) from error

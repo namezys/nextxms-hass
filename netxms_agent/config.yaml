@@ -18,10 +18,12 @@ udev: true
 map:
   - type: app_config
 options:
+  log_level: info
   listen_address: "*"
   listen_port: 4700
   sensor_profile: auto
 schema:
+  log_level: list(trace|debug|info|notice|warning|error|fatal)
   servers:
     - str
   listen_address: str

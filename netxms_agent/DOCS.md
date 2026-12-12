@@ -20,6 +20,7 @@ Enable **Start on boot** after you verify the configuration. Restart the app aft
 
 | Option | Default | Description |
 | ------ | ------- | ----------- |
+| `log_level` | `info` | Set the [log level](#log-level) for the app and the agent. |
 | `servers` | Required | Enter the IP addresses or host names of the NetXMS servers or proxies that poll the agent. |
 | `listen_address` | `*` | Listen on all host interfaces or enter a local address. |
 | `listen_port` | `4700` | Set the TCP port for direct agent connections. |
@@ -30,6 +31,28 @@ Enable **Start on boot** after you verify the configuration. Restart the app aft
 
 The agent requires protocol encryption and assigns allowed servers the NetXMS `Servers` access level. The agent
 keeps its identity and local database in `/data/netxms`. See the [NetXMS agent settings][netxms-config].
+
+## Log level
+
+| Log level | Python level | NetXMS `DebugLevel` | Agent messages |
+| --------- | ------------ | ------------------ | -------------- |
+| `trace`   | DEBUG        | 9                  | All messages |
+| `debug`   | DEBUG        | 5                  | Debug messages through level 5 and all regular messages |
+| `info`    | INFO         | 0                  | Information, warnings, and errors |
+| `notice`  | INFO         | 0                  | Information, warnings, and errors |
+| `warning` | WARNING      | 0                  | Warnings and errors |
+| `error`   | ERROR        | 0                  | Errors |
+| `fatal`   | CRITICAL     | 0                  | Errors |
+
+NetXMS has no separate fatal severity. The app filters standard NetXMS text records on stdout at `warning`, `error`,
+and `fatal`. It keeps unmarked lines and stderr output.
+
+**Caution:** The debug and trace logs include the full text of custom jq filters.
+The app masks `SharedSecret` in the configuration preview and omits the contents of `base.conf`.
+
+Set **Log level** to `debug` or `trace`. Restart the app and open **Log**.
+Before agent startup, the app prints the active `profile.jq`, if available, and the generated `nxagentd.conf`.
+Set the level back to `info` after inspection.
 
 ## Replace the base agent configuration
 
