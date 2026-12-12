@@ -1,0 +1,5 @@
+{
+  "servers": ["192.0.2.111"],
+  "listen_address": "192.0.2.32",
+  "sensor_profile": "macmini7_1"
+}

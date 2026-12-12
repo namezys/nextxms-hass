@@ -1,4 +1,4 @@
-from app_fixture import AppFixture
+from app_fixture import FIXTURES, AppFixture
 
 SNAPSHOT = {
     "applesmc-isa-0300": {
@@ -26,6 +26,10 @@ SNAPSHOT = {
 
 class MacminiTest(AppFixture):
     """Check the macmini7_1 sensor profile."""
+
+    def test_generated_config(self):
+        self.model.write_text("Macmini7,1\n")
+        self.check_generated_config(FIXTURES / "macmini7_1")
 
     def test_macmini_provider(self):
         self.model.write_text("Macmini7,1\n")

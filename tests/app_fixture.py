@@ -7,6 +7,7 @@ import unittest
 from configparser import ConfigParser
 from pathlib import Path
 
+FIXTURES = Path(__file__).with_name("fixtures")
 APP = Path(__file__).resolve().parents[1] / "netxms_agent"
 
 
@@ -47,6 +48,17 @@ class AppFixture(unittest.TestCase):
             text=True,
             check=False,
         )
+
+    def check_generated_config(self, fixtures: Path):
+        """Compare the complete agent configuration with the expected file."""
+        options = json.loads((fixtures / "options.json").read_text())
+        result = self.start(**options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = (fixtures / "expected_nxagentd.conf").read_text()
+        expected = expected.replace("/run/netxms", str(self.runtime))
+        expected = expected.replace("/data/netxms", str(self.root / "data"))
+        actual = (self.runtime / "nxagentd.conf").read_text()
+        self.assertMultiLineEqual(actual, expected)
 
     def query(self, snapshot: dict[str, object], parameters: str = "") -> str:
         """Run the generated discovery or metric query on a snapshot."""

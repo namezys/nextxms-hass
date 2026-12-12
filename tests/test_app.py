@@ -1,9 +1,5 @@
-import json
-from pathlib import Path
+from app_fixture import FIXTURES, AppFixture
 
-from app_fixture import AppFixture
-
-FIXTURES = Path(__file__).with_name("fixtures")
 SNAPSHOT = {
     "coretemp-isa-0000": {
         "Adapter": "ISA adapter",
@@ -19,14 +15,7 @@ class AppTest(AppFixture):
     """Check configuration generation and generic sensor collection."""
 
     def test_generated_config(self):
-        options = json.loads((FIXTURES / "options.json").read_text())
-        result = self.start(**options)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        expected = (FIXTURES / "expected_nxagentd.conf").read_text()
-        expected = expected.replace("/run/netxms", str(self.runtime))
-        expected = expected.replace("/data/netxms", str(self.root / "data"))
-        actual = (self.runtime / "nxagentd.conf").read_text()
-        self.assertMultiLineEqual(actual, expected)
+        self.check_generated_config(FIXTURES)
 
     def test_empty_server_list_fails(self):
         self.assertNotEqual(self.start(servers=[]).returncode, 0)
