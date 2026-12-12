@@ -16,7 +16,7 @@ and `SYS_RAWIO` for disk discovery and SMART. Only install it on a host where yo
 7. Check the **Log** tab for startup errors.
 8. Set the agent address, port, and shared secret in the corresponding NetXMS node properties.
 
-Enable **Start on boot** after you verify the configuration. Restart the app after changes to its settings or sensor file.
+Enable **Start on boot** after you verify the configuration. Restart the app after changes to its settings or files.
 
 | Option | Default | Description |
 | ------ | ------- | ----------- |
@@ -24,11 +24,27 @@ Enable **Start on boot** after you verify the configuration. Restart the app aft
 | `listen_address` | `*` | Listen on all host interfaces or enter a local address. |
 | `listen_port` | `4700` | Set the TCP port for direct agent connections. |
 | `shared_secret` | Unset | Set the secret that the agent requires from each allowed server. Use the same secret in NetXMS. |
+| `base_config` | Unset | Supply your own NetXMS base configuration. |
 | `sensor_profile` | `auto` | Select `auto`, `macmini7_1`, `custom`, or `off`. |
 | `sensor_filter` | Unset | Paste a jq profile for `custom` mode. |
 
 The agent requires protocol encryption and assigns allowed servers the NetXMS `Servers` access level. The agent
 keeps its identity and local database in `/data/netxms`. See the [NetXMS agent settings][netxms-config].
+
+## Replace the base agent configuration
+
+The [default base configuration](base.conf) is empty.
+To replace it, open **Configuration** and select **Edit in YAML**. Enter the complete NetXMS fragment.
+
+```yaml
+base_config: |
+  [Core]
+  DebugLevel=1
+```
+
+You can also put a complete `base.conf` in `app_configs/<app_id>`. Remove the `base_config` option to use that file.
+If both sources are absent, the app uses the default. Set `base_config: ""` to load an empty fragment.
+Restart the app to apply the selected fragment. NetXMS loads it as an include file.
 
 ## Configure sensors
 
@@ -78,7 +94,6 @@ If you configured a shared secret, you can test with the agent connection in the
 ```sh
 nxget 192.0.2.10 System.Uptime
 nxget 192.0.2.10 System.ProcessCount
-nxget -l 192.0.2.10 HomeLab.FileSystem.WritableMounts
 nxget -l 192.0.2.10 PhysicalDisk.Devices
 nxget -T 192.0.2.10 HomeLab.Hardware.Sensors
 nxget 192.0.2.10 'LMSensors.Value(coretemp-isa-0000,temp1_input)'
@@ -91,7 +106,6 @@ If your NetXMS server has the HomeLab `lm-sensors` template, bind it to the node
 checks for the native LMSENSORS subagent. This app supplies the table and values through an external provider.
 The provider refreshes readings about every 10 seconds. NetXMS controls the data collection interval.
 
-The agent lists `/data` as a writable mount when it matches the device of the HAOS `/mnt/data` mount. SMART
-availability depends on the drive and controller. Check supported disks with `PhysicalDisk.Devices`.
+SMART availability depends on the drive and controller. Check supported disks with `PhysicalDisk.Devices`.
 
 [netxms-config]: https://docs.netxms.org/admin/7.0/agents/configuration/

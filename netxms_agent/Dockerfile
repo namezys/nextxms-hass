@@ -5,8 +5,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /usr/local/libexec/netxms
-COPY start.sh configure_agent.py collect-sensors.sh sensors.jq data-volume.awk ./
-COPY base.conf /etc/netxms-haos/base.conf
+COPY start.sh configure_agent.py collect-sensors.sh sensors.jq ./
+COPY base.conf ./
 COPY profiles/*.jq ./profiles/
 
 ENTRYPOINT ["/bin/bash", "/usr/local/libexec/netxms/start.sh"]

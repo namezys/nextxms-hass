@@ -11,6 +11,9 @@ configuration:
   shared_secret:
     name: Shared secret
     description: Use the same secret in the NetXMS node properties.
+  base_config:
+    name: Base agent configuration
+    description: Enter the full NetXMS base configuration. Remove this option to use base.conf.
   sensor_profile:
     name: Sensor profile
     description: Select auto, macmini7_1, custom, or off.

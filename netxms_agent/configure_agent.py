@@ -9,6 +9,7 @@ APP = Path(__file__).resolve().parent
 OPTIONS = Path("/data/options.json")
 RUNTIME = Path("/run/netxms")
 DATA = Path("/data/netxms")
+CUSTOM_BASE = Path("/config/base.conf")
 CUSTOM_FILTER = Path("/config/sensors.jq")
 HOST_MODEL = Path("/sys/class/dmi/id/product_name")
 MAX_SECRET_LENGTH = 88
@@ -70,7 +71,7 @@ def core_config(options: dict[str, object]) -> str:
         f"ListenPort={port}",
         f"DataDirectory={DATA}",
         "LogFile={stdout}",
-        "ConfigIncludeDir=/etc/netxms-haos",
+        f"ConfigIncludeDir={RUNTIME / 'conf.d'}",
         "RequireEncryption=yes",
         "EnableActions=no",
         f"RequireAuthentication={'yes' if secret else 'no'}",
@@ -78,6 +79,20 @@ def core_config(options: dict[str, object]) -> str:
     if secret:
         lines.append("SharedSecret='" + secret.replace("'", "''") + "'")
     return "\n".join(lines) + "\n"
+
+
+def load_base_config(options: dict[str, object]) -> str:
+    """Load the selected NetXMS configuration fragment."""
+    source = options.get("base_config")
+    if source is not None:
+        if not isinstance(source, str):
+            raise TypeError("Enter the base configuration as text.")
+        return source
+
+    try:
+        return CUSTOM_BASE.read_text()
+    except FileNotFoundError:
+        return (APP / "base.conf").read_text()
 
 
 def load_sensor_filter(options: dict[str, object]) -> str | None:
@@ -141,7 +156,10 @@ def write_config():
     if not isinstance(options, dict):
         raise TypeError("The App options must contain a JSON object.")
     config = core_config(options)
-    RUNTIME.mkdir(parents=True, exist_ok=True)
+    base_config = load_base_config(options)
+    includes = RUNTIME / "conf.d"
+    includes.mkdir(parents=True, exist_ok=True)
+    (includes / "base.conf").write_text(base_config)
     DATA.mkdir(parents=True, exist_ok=True)
     (RUNTIME / "nxagentd.conf").write_text(config + sensor_config(options))
 

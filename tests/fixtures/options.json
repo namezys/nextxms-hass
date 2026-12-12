@@ -1,0 +1,5 @@
+{
+  "servers": ["192.0.2.1", "2001:db8::1"],
+  "shared_secret": "a'b#${value}",
+  "sensor_profile": "auto"
+}
