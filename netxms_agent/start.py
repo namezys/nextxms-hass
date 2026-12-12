@@ -2,14 +2,16 @@ import json
 import logging
 import os
 import re
+import subprocess
 from pathlib import Path
 
-from sensors import TABLE_HEADER, Profile, validate_profile
+from sensors import TABLE_HEADER, Profile, filter_command, validate_profile
 
 LOGGER = logging.getLogger(__name__)
 APP = Path(__file__).resolve().parent
 RUNTIME = Path("/run/netxms")
 CUSTOM_FILE = Path("/config/sensors.json")
+CUSTOM_FILTER = Path("/config/sensors.jq")
 MODEL_FILE = Path("/sys/class/dmi/id/product_name")
 OPTIONS_FILE = Path("/data/options.json")
 AGENT = "/usr/bin/nxagentd"
@@ -33,7 +35,7 @@ DefaultColumnDataType=string
 def select_profile(options: dict[str, object]) -> Profile | None:
     """Load the selected profile. Use None for automatic discovery."""
     match options["sensor_profile"]:
-        case "auto":
+        case "auto" | "custom_jq":
             return None
         case "macmini7_1":
             source = (APP / "profiles" / "macmini7_1.json").read_text()
@@ -104,10 +106,39 @@ def configure_sensors(options: dict[str, object]) -> str:
         return ""
     try:
         profile = select_profile({**options, "sensor_profile": mode})
-    except (OSError, TypeError, ValueError) as error:
+        filter_source = (APP / "sensors.jq").read_text()
+        if mode == "custom_jq":
+            filter_source = options.get("sensor_filter") or ""
+            if not isinstance(filter_source, str):
+                raise TypeError(
+                    "The custom sensor filter must contain jq code."
+                )
+            if not filter_source.strip():
+                filter_source = CUSTOM_FILTER.read_text()
+            if not filter_source.strip():
+                raise ValueError("The custom sensor filter is empty.")
+        (RUNTIME / "sensor-profile.json").write_text(json.dumps(profile))
+        (RUNTIME / "sensor-filter.jq").write_text(filter_source)
+        result = subprocess.run(
+            filter_command(RUNTIME),
+            input="",
+            text=True,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        if result.returncode:
+            raise ValueError(
+                f"Invalid jq sensor filter. {result.stderr.strip()}"
+            )
+    except (
+        OSError,
+        TypeError,
+        ValueError,
+        subprocess.TimeoutExpired,
+    ) as error:
         LOGGER.warning("Sensor collection is off. %s", error)
         return ""
-    (RUNTIME / "sensor-profile.json").write_text(json.dumps(profile))
     (RUNTIME / "sensor-table").write_text(TABLE_HEADER)
     LOGGER.info("Sensor profile %s is active.", mode)
     return SENSOR_CONFIG.format(interval=SENSOR_INTERVAL)

@@ -1,5 +1,4 @@
 import io
-import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -42,10 +41,12 @@ class AppTest(unittest.TestCase):
         self.runtime = Path(directory.name)
         self.model = self.runtime / "model"
         self.custom = self.runtime / "sensors.json"
+        self.filter = self.runtime / "sensors.jq"
         self.model.write_text("Macmini7,1\n")
         self.enterContext(patch.object(start, "RUNTIME", self.runtime))
         self.enterContext(patch.object(start, "MODEL_FILE", self.model))
         self.enterContext(patch.object(start, "CUSTOM_FILE", self.custom))
+        self.enterContext(patch.object(start, "CUSTOM_FILTER", self.filter))
         self.enterContext(patch.object(sensors, "RUNTIME", self.runtime))
 
     def test_connections(self):
@@ -139,7 +140,7 @@ class AppTest(unittest.TestCase):
 
     def test_auto_and_no_sensors(self):
         start.configure_sensors({"sensor_profile": "auto"})
-        rows = list(sensors.sensor_rows(SNAPSHOT, None))
+        rows = list(sensors.sensor_rows(SNAPSHOT))
         self.assertIn(
             (
                 "coretemp-isa-0000,temp4_input",
@@ -149,10 +150,67 @@ class AppTest(unittest.TestCase):
             ),
             rows,
         )
-        with patch.object(sensors.subprocess, "run") as run:
-            run.side_effect = subprocess.TimeoutExpired("sensors", 5)
-            with redirect_stdout(io.StringIO()) as output:
-                sensors.main()
+        with (
+            patch.object(sensors, "read_snapshot", return_value={}),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            sensors.main()
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(
+            (self.runtime / "sensor-table").read_text(), sensors.TABLE_HEADER
+        )
+
+    def test_custom_jq_prefers_inline_and_supports_mean(self):
+        self.filter.write_text("[]")
+        options = {
+            "sensor_profile": "custom_jq",
+            "sensor_filter": """
+                [."coretemp-isa-0000" | to_entries[]
+                 | select(.key | startswith("Core "))
+                 | .value[] | numbers] as $cores
+                | [{parameters:"cpu,mean", kind:"Temperature",
+                    label:"Mean core temperature", value:($cores|add/length)}]
+            """,
+        }
+        self.assertIn("sensors.py:10", start.configure_sensors(options))
+        self.assertEqual(
+            list(sensors.sensor_rows(SNAPSHOT)),
+            [("cpu,mean", "Temperature", "Mean core temperature", 48.25)],
+        )
+        self.assertIn(
+            "sensors.py:10",
+            start.configure_sensors({"sensor_profile": "custom_jq"}),
+        )
+        self.assertEqual(list(sensors.sensor_rows(SNAPSHOT)), [])
+
+    def test_invalid_jq_disables_collection(self):
+        options = {"sensor_profile": "custom_jq", "sensor_filter": "["}
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(start.configure_sensors(options), "")
+
+    def test_jq_runtime_error_clears_previous_table(self):
+        options = {
+            "sensor_profile": "custom_jq",
+            "sensor_filter": """
+                if has("coretemp-isa-0000") then
+                  [{parameters:"cpu,temp", kind:"Temperature",
+                    label:"CPU temperature", value:49}]
+                else error("No CPU readings")
+                end
+            """,
+        }
+        start.configure_sensors(options)
+        with (
+            patch.object(sensors, "read_snapshot", return_value=SNAPSHOT),
+            redirect_stdout(io.StringIO()),
+        ):
+            sensors.main()
+        with (
+            patch.object(sensors, "read_snapshot", return_value={}),
+            redirect_stdout(io.StringIO()) as output,
+            self.assertLogs(level="WARNING"),
+        ):
+            sensors.main()
         self.assertEqual(output.getvalue(), "")
         self.assertEqual(
             (self.runtime / "sensor-table").read_text(), sensors.TABLE_HEADER

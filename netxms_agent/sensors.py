@@ -1,6 +1,6 @@
 import json
+import logging
 import math
-import re
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -8,8 +8,9 @@ from typing import NotRequired, TypedDict
 
 RUNTIME = Path("/run/netxms")
 TABLE_HEADER = "PARAMETERS|KIND|LABEL\n"
-INPUT = re.compile(r"(temp|fan)[0-9]+_input")
-KINDS = {"temp": "Temperature", "fan": "FanSpeed"}
+LOGGER = logging.getLogger(__name__)
+KINDS = {"Temperature", "FanSpeed"}
+JQ = "/usr/bin/jq"
 
 
 class Source(TypedDict):
@@ -37,16 +38,6 @@ class Profile(TypedDict):
     sensors: list[Sensor]
 
 
-class Reading(TypedDict):
-    """Store a temperature or fan speed from the sensor command."""
-
-    chip: str
-    feature: str
-    input: str
-    kind: str
-    value: int | float
-
-
 def is_text(value: object, reserved: str = "") -> bool:
     """Check that text can appear in a metric or discovery row."""
     return (
@@ -72,7 +63,7 @@ def validate_profile(profile: object) -> Profile:
             is_text(item.get("chip"), ",()|=")
             and is_text(item.get("id"), ",()|=")
             and is_text(item.get("label"), "|")
-            and item.get("kind") in KINDS.values()
+            and item.get("kind") in ("Temperature", "FanSpeed")
             and isinstance(item.get("positive_only", False), bool)
         ):
             raise ValueError(
@@ -101,73 +92,68 @@ def validate_profile(profile: object) -> Profile:
     return profile
 
 
-def read_inputs(snapshot: dict[str, object]) -> Iterator[Reading]:
-    """Get usable input values and keep the case of feature names."""
-    for chip, chip_data in snapshot.items():
-        if not isinstance(chip_data, dict):
-            continue
-        for feature, feature_data in chip_data.items():
-            if not isinstance(feature_data, dict):
-                continue
-            for input_name, value in feature_data.items():
-                match = INPUT.fullmatch(input_name)
-                if (
-                    not match
-                    or type(value) not in (int, float)
-                    or (isinstance(value, float) and not math.isfinite(value))
-                ):
-                    continue
-                kind = KINDS[match[1]]
-                if kind == "FanSpeed" and value < 0:
-                    continue
-                yield {
-                    "chip": chip,
-                    "feature": feature.strip(),
-                    "input": input_name,
-                    "kind": kind,
-                    "value": value,
-                }
+def filter_command(runtime: Path) -> list[str]:
+    """Build the command for the active jq filter."""
+    return [
+        JQ,
+        "-c",
+        "-L",
+        str(runtime),
+        "--slurpfile",
+        "profile",
+        str(runtime / "sensor-profile.json"),
+        "-f",
+        str(runtime / "sensor-filter.jq"),
+    ]
 
 
 def sensor_rows(
-    snapshot: dict[str, object], profile: Profile | None
+    snapshot: dict[str, object],
 ) -> Iterator[tuple[str, str, str, int | float]]:
-    """Use the same readings for metric values and discovery rows."""
-    readings = list(read_inputs(snapshot))
-    if profile is None:
-        for item in readings:
-            if is_text(item["chip"], ",()|=") and is_text(
-                item["feature"], "|"
-            ):
-                yield (
-                    f"{item['chip']},{item['input']}",
-                    item["kind"],
-                    f"{item['chip']} {item['feature']}",
-                    item["value"],
-                )
-        return
-
-    for item in profile["sensors"]:
-        keys = {
-            (source["chip"], source["feature"]) for source in item["sources"]
-        }
-        value = max(
-            (
-                reading["value"]
-                for reading in readings
-                if reading["kind"] == item["kind"]
-                and (reading["chip"], reading["feature"]) in keys
-                and (not item.get("positive_only") or reading["value"] > 0)
-            ),
-            default=None,
+    """Use one filter result for metric values and discovery rows."""
+    try:
+        result = subprocess.run(
+            filter_command(RUNTIME),
+            input=json.dumps(snapshot),
+            text=True,
+            capture_output=True,
+            timeout=5,
+            check=False,
         )
-        if value is not None:
-            yield (
-                f"{item['chip']},{item['id']}",
-                item["kind"],
-                item["label"],
-                value,
+        if result.returncode:
+            LOGGER.warning(
+                "The sensor filter failed. %s", result.stderr.strip()
             )
+            return
+        rows = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        LOGGER.warning("Cannot read the sensor filter result. %s", error)
+        return
+    if not isinstance(rows, list):
+        LOGGER.warning("The sensor filter must return a JSON array.")
+        return
+    identifiers = set()
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        parameters = item.get("parameters")
+        kind = item.get("kind")
+        label = item.get("label")
+        value = item.get("value")
+        if (
+            not isinstance(parameters, str)
+            or parameters.count(",") != 1
+            or not all(is_text(part, "()|=") for part in parameters.split(","))
+            or parameters in identifiers
+            or not isinstance(kind, str)
+            or kind not in KINDS
+            or not is_text(label, "|")
+            or type(value) not in (int, float)
+            or (isinstance(value, float) and not math.isfinite(value))
+        ):
+            continue
+        identifiers.add(parameters)
+        yield parameters, kind, label, value
 
 
 def read_snapshot() -> dict[str, object]:
@@ -187,8 +173,7 @@ def read_snapshot() -> dict[str, object]:
 
 def main():
     """Publish the latest discovery table and return values to NetXMS."""
-    profile = json.loads((RUNTIME / "sensor-profile.json").read_text())
-    rows = list(sensor_rows(read_snapshot(), profile))
+    rows = list(sensor_rows(read_snapshot()))
     table = RUNTIME / "sensor-table.tmp"
     table.write_text(
         TABLE_HEADER

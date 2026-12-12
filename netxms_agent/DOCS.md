@@ -24,8 +24,9 @@ Enable **Start on boot** after you verify the configuration. Restart the app aft
 | `listen_address` | `*` | Listen on all host interfaces or enter a local address. |
 | `listen_port` | `4700` | Set the TCP port for direct agent connections. |
 | `shared_secret` | Unset | Set the secret that the agent requires from each allowed server. Use the same secret in NetXMS. |
-| `sensor_profile` | `auto` | Select `auto`, `macmini7_1`, `custom`, or `off`. |
+| `sensor_profile` | `auto` | Select `auto`, `macmini7_1`, `custom`, `custom_jq`, or `off`. |
 | `sensor_config` | Unset | Paste a complete JSON profile for `custom` mode. |
+| `sensor_filter` | Unset | Paste a jq filter for `custom_jq` mode. |
 
 The agent requires protocol encryption and assigns allowed servers the NetXMS `Servers` access level. The agent
 keeps its identity and local database in `/data/netxms`. See the [NetXMS agent settings][netxms-config].
@@ -36,6 +37,7 @@ keeps its identity and local database in `/data/netxms`. See the [NetXMS agent s
   in `LMSensors.Value`. For example, use `LMSensors.Value(coretemp-isa-0000,temp1_input)`.
 - **Mac mini** (`macmini7_1`) enables the [Macmini7,1 profile](profiles/README.md#macmini71).
 - **Custom** (`custom`) uses the complete profile from `sensor_config` or `sensors.json`.
+- **Custom jq** (`custom_jq`) runs a [jq filter](#write-a-jq-filter) on the full sensor snapshot.
 - **Off** (`off`) disables sensor collection.
 
 In **Custom** mode, use one of these methods:
@@ -72,6 +74,34 @@ Each sensor contains a metric `chip` and `id`, a display `label`, a `kind`, and 
 source `chip` and `feature` to the names in `sensors -j`. Names are case-sensitive. Use `Temperature` for degrees
 Celsius or `FanSpeed` for RPM. The app uses the highest available reading for each sensor. Set `positive_only`
 to `true` for a sensor to use only positive readings. Set the optional top-level `model` to require an exact DMI match.
+
+## Write a jq filter
+
+Select `custom_jq`. Paste a single-line filter in **Custom jq filter** or use **Edit in YAML** for a multiline filter.
+To load a file, clear `sensor_filter` and copy `sensors.jq` into `app_configs/<app_id>`. Restart the app after changes.
+
+The filter receives the full JSON object from `sensors -j`. Return one array of objects. Each object needs a unique
+`parameters` value in the form `chip,id`, a `kind` of `Temperature` or `FanSpeed`, a `label`, and a numeric `value`.
+Return an empty array when the snapshot has no usable values. Use degrees Celsius for temperature and RPM for fan speed.
+
+This example reports the mean of the available CPU core temperatures:
+
+```yaml
+sensor_profile: custom_jq
+sensor_filter: |
+  [(."coretemp-isa-0000" // {}) | to_entries[]
+   | select(.key | startswith("Core "))
+   | .value | to_entries[]
+   | select(.key | test("^temp[0-9]+_input$"))
+   | .value | numbers] as $cores
+  | if ($cores | length) == 0 then []
+    else [{parameters: "cpu,mean", kind: "Temperature",
+           label: "Mean core temperature", value: ($cores | add / length)}]
+    end
+```
+
+With this filter, query `LMSensors.Value(cpu,mean)` in NetXMS. The same row appears in `HomeLab.Hardware.Sensors`.
+The app checks jq syntax at startup. If the filter fails during collection, that sample has no sensor values.
 
 ## Verify metrics
 
