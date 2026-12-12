@@ -1,0 +1,156 @@
+import json
+import logging
+import os
+import re
+import subprocess
+from pathlib import Path
+
+APP = Path(__file__).resolve().parent
+OPTIONS = Path("/data/options.json")
+RUNTIME = Path("/run/netxms")
+DATA = Path("/data/netxms")
+CUSTOM_FILTER = Path("/config/sensors.jq")
+HOST_MODEL = Path("/sys/class/dmi/id/product_name")
+MAX_SECRET_LENGTH = 88
+LOGGER = logging.getLogger(__name__)
+
+SENSOR_CONFIG = (
+    "ExternalMetricProvider=/bin/bash "
+    "/usr/local/libexec/netxms/collect-sensors.sh:10\n"
+    "\n"
+    "[ExternalTable/HomeLab.Hardware.Sensors]\n"
+    "Command=/usr/bin/cat /run/netxms/sensor-table\n"
+    "InstanceColumns=PARAMETERS\n"
+    "Separator=\\u124\n"
+    "DefaultColumnDataType=string\n"
+)
+
+
+def core_config(options: dict[str, object]) -> str:
+    """Render the connection and runtime settings for NetXMS."""
+    servers = options.get("servers")
+    if (
+        not isinstance(servers, list)
+        or not servers
+        or not all(
+            isinstance(item, str)
+            and re.fullmatch(r"[a-zA-Z0-9_.:/%\-]+", item)
+            for item in servers
+        )
+    ):
+        raise ValueError("Enter at least one valid NetXMS server address.")
+
+    address = options.get("listen_address", "*")
+    if not isinstance(address, str) or not re.fullmatch(
+        r"[a-zA-Z0-9_.:,%*\-]+", address
+    ):
+        raise ValueError("Enter a valid listen address.")
+
+    port = options.get("listen_port", 4700)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Enter a listen port from 1 to 65535.")
+
+    secret = options.get("shared_secret", "")
+    if secret is None:
+        secret = ""
+    if (
+        not isinstance(secret, str)
+        or len(secret) > MAX_SECRET_LENGTH
+        or any(char in secret for char in "\r\n\0")
+    ):
+        raise ValueError(
+            f"Enter a shared secret of up to {MAX_SECRET_LENGTH} characters "
+            "on one line."
+        )
+
+    lines = [
+        "[Core]",
+        f"Servers={','.join(servers)}",
+        f"ListenAddress={address}",
+        f"ListenPort={port}",
+        f"DataDirectory={DATA}",
+        "LogFile={stdout}",
+        "ConfigIncludeDir=/etc/netxms-haos",
+        "RequireEncryption=yes",
+        "EnableActions=no",
+        f"RequireAuthentication={'yes' if secret else 'no'}",
+    ]
+    if secret:
+        lines.append("SharedSecret='" + secret.replace("'", "''") + "'")
+    return "\n".join(lines) + "\n"
+
+
+def load_sensor_filter(options: dict[str, object]) -> str | None:
+    """Get jq source from the selected profile."""
+    match options.get("sensor_profile", "auto"):
+        case "auto":
+            return (APP / "sensors.jq").read_text()
+        case "macmini7_1":
+            if HOST_MODEL.read_text().strip() != "Macmini7,1":
+                raise ValueError(
+                    "The sensor profile requires model Macmini7,1."
+                )
+            return (APP / "profiles" / "macmini7_1.jq").read_text()
+        case "custom":
+            source = options.get("sensor_filter")
+            if source is None:
+                return CUSTOM_FILTER.read_text()
+            if not isinstance(source, str):
+                raise TypeError("Enter the custom sensor filter as jq code.")
+            return source if source.strip() else CUSTOM_FILTER.read_text()
+        case "off":
+            return None
+        case _:
+            raise ValueError("Select a valid sensor profile.")
+
+
+def sensor_config(options: dict[str, object]) -> str:
+    """Prepare a valid jq profile and register the NetXMS sensor metrics."""
+    try:
+        source = load_sensor_filter(options)
+        if source is None:
+            return ""
+        if not source.strip():
+            raise ValueError("The sensor filter is empty.")
+        filter_path = RUNTIME / "sensor-filter.jq"
+        filter_path.write_text(source)
+        result = subprocess.run(
+            ["jq", "-L", str(RUNTIME), "-f", str(filter_path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+        if result.returncode:
+            raise ValueError("Check the jq sensor filter syntax.")
+        (RUNTIME / "sensor-table").write_text("PARAMETERS|KIND|LABEL\n")
+    except (
+        OSError,
+        TypeError,
+        ValueError,
+        subprocess.TimeoutExpired,
+    ) as error:
+        LOGGER.warning("Sensor collection is off. %s", error)
+        return ""
+    return SENSOR_CONFIG
+
+
+def write_config():
+    """Write the agent configuration from the Supervisor options."""
+    options = json.loads(OPTIONS.read_text())
+    if not isinstance(options, dict):
+        raise TypeError("The App options must contain a JSON object.")
+    config = core_config(options)
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
+    (RUNTIME / "nxagentd.conf").write_text(config + sensor_config(options))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    logging.basicConfig(format="%(levelname)s %(message)s")
+    try:
+        write_config()
+    except (OSError, TypeError, ValueError) as error:
+        LOGGER.error("Cannot configure the NetXMS agent. %s", error)
+        raise SystemExit(1) from error

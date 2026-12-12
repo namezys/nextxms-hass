@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,7 +33,7 @@ SNAPSHOT = {
 
 
 class AppTest(unittest.TestCase):
-    """Check the shell entry point and the sensor provider."""
+    """Check configuration generation and the sensor provider."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -43,20 +44,23 @@ class AppTest(unittest.TestCase):
         self.options = self.root / "options.json"
         self.filter = self.root / "sensors.jq"
         self.model.write_text("Macmini7,1\n")
-        for name in ("start.sh", "collect-sensors.sh"):
-            source = (APP / name).read_text()
-            replacements = {
-                "app=/usr/local/libexec/netxms": f'app="{APP}"',
-                "runtime=/run/netxms": f'runtime="{self.runtime}"',
-                "/data/options.json": str(self.options),
-                "/config/sensors.jq": str(self.filter),
-                "/sys/class/dmi/id/product_name": str(self.model),
-                'mkdir -p "$runtime" /data/netxms': 'mkdir -p "$runtime"',
-                "/usr/bin/nxagentd": "true",
-            }
-            for first, second in replacements.items():
-                source = source.replace(first, second)
-            (self.root / name).write_text(source)
+        source = (APP / "configure_agent.py").read_text()
+        replacements = {
+            "Path(__file__).resolve().parent": f"Path({str(APP)!r})",
+            "/run/netxms": str(self.runtime),
+            "/data/options.json": str(self.options),
+            "/data/netxms": str(self.root / "data"),
+            "/config/sensors.jq": str(self.filter),
+            "/sys/class/dmi/id/product_name": str(self.model),
+        }
+        for first, second in replacements.items():
+            source = source.replace(first, second)
+        (self.root / "configure_agent.py").write_text(source)
+        source = (APP / "collect-sensors.sh").read_text()
+        source = source.replace(
+            "runtime=/run/netxms", f'runtime="{self.runtime}"'
+        )
+        (self.root / "collect-sensors.sh").write_text(source)
         self.create_command("sensors", 'printf "%s\n" "$SNAPSHOT"')
         self.create_command("timeout", 'shift\nexec "$@"')
 
@@ -67,12 +71,12 @@ class AppTest(unittest.TestCase):
         executable.chmod(0o700)
 
     def start(self, **options: object) -> subprocess.CompletedProcess[str]:
-        """Run the app entry point with a test configuration."""
+        """Generate the agent configuration from test options."""
         self.options.write_text(
             json.dumps({"servers": ["192.0.2.1"], **options})
         )
         return subprocess.run(
-            ["bash", self.root / "start.sh"],
+            [sys.executable, self.root / "configure_agent.py"],
             capture_output=True,
             text=True,
             check=False,
