@@ -54,15 +54,11 @@ class AppTest(AppFixture):
 
     def test_auto_and_no_sensors(self):
         self.assertEqual(self.start().returncode, 0)
-        self.assertIn(
-            "LMSensors.Value(coretemp-isa-0000,temp4_input)=99",
-            self.collect(SNAPSHOT),
-        )
-        self.assertEqual(self.collect({}), [])
-        self.assertEqual(
-            (self.runtime / "sensor-table").read_text(),
-            "PARAMETERS|KIND|LABEL\n",
-        )
+        key = "coretemp-isa-0000,temp4_input"
+        self.assertEqual(self.query(SNAPSHOT, key), "99\n")
+        self.assertIn(f"{key}|Temperature|", self.query(SNAPSHOT))
+        self.assertEqual(self.query({}, key), "")
+        self.assertEqual(self.query({}), "PARAMETERS|KIND|LABEL\n")
 
     def test_custom_prefers_inline_and_supports_mean(self):
         self.filter.write_text("[]")
@@ -77,11 +73,9 @@ class AppTest(AppFixture):
             """,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            self.collect(SNAPSHOT), ["LMSensors.Value(cpu,mean)=48.25"]
-        )
+        self.assertEqual(self.query(SNAPSHOT, "cpu,mean"), "48.25\n")
         self.assertEqual(self.start(sensor_profile="custom").returncode, 0)
-        self.assertEqual(self.collect(SNAPSHOT), [])
+        self.assertEqual(self.query(SNAPSHOT, "cpu,mean"), "")
 
     def test_disabled_profiles_keep_main_agent(self):
         for options in (
@@ -93,9 +87,9 @@ class AppTest(AppFixture):
                 result = self.start(**options)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 config = (self.runtime / "nxagentd.conf").read_text()
-                self.assertNotIn("ExternalMetricProvider", config)
+                self.assertNotIn("ExternalDataProvider", config)
 
-    def test_jq_runtime_error_clears_previous_table(self):
+    def test_jq_runtime_error_returns_no_rows(self):
         result = self.start(
             sensor_profile="custom",
             sensor_filter="""
@@ -107,11 +101,6 @@ class AppTest(AppFixture):
             """,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            self.collect(SNAPSHOT), ["LMSensors.Value(cpu,temp)=49"]
-        )
-        self.assertEqual(self.collect({}), [])
-        self.assertEqual(
-            (self.runtime / "sensor-table").read_text(),
-            "PARAMETERS|KIND|LABEL\n",
-        )
+        self.assertEqual(self.query(SNAPSHOT, "cpu,temp"), "49\n")
+        self.assertEqual(self.query({}, "cpu,temp"), "")
+        self.assertEqual(self.query({}), "PARAMETERS|KIND|LABEL\n")

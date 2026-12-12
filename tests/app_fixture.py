@@ -1,9 +1,10 @@
 import json
-import os
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
+from configparser import ConfigParser
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1] / "netxms_agent"
@@ -34,19 +35,6 @@ class AppFixture(unittest.TestCase):
         for first, second in replacements.items():
             source = source.replace(first, second)
         (self.root / "configure_agent.py").write_text(source)
-        source = (APP / "collect-sensors.sh").read_text()
-        source = source.replace(
-            "runtime=/run/netxms", f'runtime="{self.runtime}"'
-        )
-        (self.root / "collect-sensors.sh").write_text(source)
-        self.create_command("sensors", 'printf "%s\n" "$SNAPSHOT"')
-        self.create_command("timeout", 'shift\nexec "$@"')
-
-    def create_command(self, name: str, command: str):
-        """Install a test command in the temporary command path."""
-        executable = self.root / name
-        executable.write_text("#!/bin/sh\n" + command + "\n")
-        executable.chmod(0o700)
 
     def start(self, **options: object) -> subprocess.CompletedProcess[str]:
         """Generate the agent configuration from test options."""
@@ -60,17 +48,21 @@ class AppFixture(unittest.TestCase):
             check=False,
         )
 
-    def collect(self, snapshot: dict[str, object]) -> list[str]:
-        """Query the provider with one sensor snapshot."""
-        result = subprocess.run(
-            ["bash", self.root / "collect-sensors.sh"],
-            env={
-                **os.environ,
-                "PATH": f"{self.root}:{os.environ['PATH']}",
-                "SNAPSHOT": json.dumps(snapshot),
-            },
-            capture_output=True,
-            text=True,
-            check=True,
+    def query(self, snapshot: dict[str, object], parameters: str = "") -> str:
+        """Run the generated discovery or metric query on a snapshot."""
+        config = ConfigParser(interpolation=None)
+        config.read(self.runtime / "nxagentd.conf")
+        if parameters:
+            chip, feature = parameters.split(",")
+            metrics = config["ExternalDataProvider/sensors/Metrics"]
+            query = metrics["LMSensors.Value(*)"]
+            query = query.replace("$1", chip).replace("$2", feature)
+            command = ["jq", "-c", query]
+        else:
+            table = config["ExternalTable/HomeLab.Hardware.Sensors"]
+            pipeline = shlex.split(table["Command"])
+            first = pipeline.index("|") + 1
+            command = pipeline[first:]
+        return subprocess.check_output(
+            command, input=json.dumps(snapshot), text=True
         )
-        return result.stdout.splitlines()

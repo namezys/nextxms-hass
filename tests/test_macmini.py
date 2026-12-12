@@ -53,14 +53,13 @@ class MacminiTest(AppFixture):
             "coretemp-isa-0000,Core 0": ("Temperature", "CPU core 0", 48.5),
             "coretemp-isa-0000,Core 1": ("Temperature", "CPU core 1", 48),
         }
-        self.assertCountEqual(
-            self.collect(SNAPSHOT),
-            [
-                f"LMSensors.Value({key})={value}"
-                for key, (_, _, value) in data.items()
-            ],
-        )
-        table = (self.runtime / "sensor-table").read_text().splitlines()
+        for parameters, (_, _, value) in data.items():
+            with self.subTest(parameters=parameters):
+                self.assertEqual(
+                    float(self.query(SNAPSHOT, parameters)), value
+                )
+        self.assertEqual(self.query(SNAPSHOT, "apple-smc,TC0D"), "")
+        table = self.query(SNAPSHOT).splitlines()
         self.assertEqual(table[0], "PARAMETERS|KIND|LABEL")
         self.assertCountEqual(
             table[1:],
@@ -76,4 +75,4 @@ class MacminiTest(AppFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("requires model Macmini7,1", result.stderr)
         config = (self.runtime / "nxagentd.conf").read_text()
-        self.assertNotIn("ExternalMetricProvider", config)
+        self.assertNotIn("ExternalDataProvider", config)

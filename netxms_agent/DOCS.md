@@ -103,8 +103,12 @@ The last command shows an example from **Auto** mode. Use the `PARAMETERS` value
 as the arguments to `LMSensors.Value`. Configure the data collection item as a float.
 
 If your NetXMS server has the HomeLab `lm-sensors` template, bind it to the node manually. Its automatic binding
-checks for the native LMSENSORS subagent. This app supplies the table and values through an external provider.
-The provider refreshes readings about every 10 seconds. NetXMS controls the data collection interval.
+checks for the native LMSENSORS subagent. The agent caches raw `sensors -j` output every 10 seconds in the `sensors` data provider.
+For each `LMSensors.Value(chip,id)` request, the agent runs the profile on that cache with its built-in jq engine.
+Use `sensors(keys)` to list chip names in the cached JSON. NetXMS controls the data collection interval.
+
+Each request for `HomeLab.Hardware.Sensors` runs `sensors -j` again. The jq command uses the same profile for discovery.
+A new sensor can appear in the table before the next cache update.
 
 SMART availability depends on the drive and controller. Check supported disks with `PhysicalDisk.Devices`.
 

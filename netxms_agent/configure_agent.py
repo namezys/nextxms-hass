@@ -16,11 +16,16 @@ MAX_SECRET_LENGTH = 88
 LOGGER = logging.getLogger(__name__)
 
 SENSOR_CONFIG = (
-    "ExternalMetricProvider=/bin/bash "
-    "/usr/local/libexec/netxms/collect-sensors.sh:10\n"
-    "\n"
-    "[ExternalTable/HomeLab.Hardware.Sensors]\n"
-    "Command=/usr/bin/cat /run/netxms/sensor-table\n"
+    "\n[ExternalDataProvider/sensors]\n"
+    "Command=/usr/bin/sensors -j 2>/dev/null\n"
+    "PollingInterval=10\n"
+    "\n[ExternalDataProvider/sensors/Metrics]\n"
+    'LMSensors.Value(*)=include "profile" {search:"/run/netxms"}; '
+    'first(sensors | select(.parameters == "$1,$2") | .value)\n'
+    "LMSensors.Value(*).dataType=float\n"
+    "\n[ExternalTable/HomeLab.Hardware.Sensors]\n"
+    "Command=/usr/bin/sensors -j 2>/dev/null | /usr/bin/jq -r -L /run/netxms "
+    "'include \"profile\"; discovery_table'\n"
     "InstanceColumns=PARAMETERS\n"
     "Separator=\\u124\n"
     "DefaultColumnDataType=string\n"
@@ -127,10 +132,11 @@ def sensor_config(options: dict[str, object]) -> str:
             return ""
         if not source.strip():
             raise ValueError("The sensor filter is empty.")
-        filter_path = RUNTIME / "sensor-filter.jq"
-        filter_path.write_text(source)
+        adapter = (APP / "discovery.jq").read_text()
+        module = RUNTIME / "profile.jq"
+        module.write_text(f"def readings:\n{source}\n;\n{adapter}")
         result = subprocess.run(
-            ["jq", "-L", str(RUNTIME), "-f", str(filter_path)],
+            ["jq", "-L", str(RUNTIME), 'include "profile"; discovery_table'],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             timeout=5,
@@ -138,7 +144,6 @@ def sensor_config(options: dict[str, object]) -> str:
         )
         if result.returncode:
             raise ValueError("Check the jq sensor filter syntax.")
-        (RUNTIME / "sensor-table").write_text("PARAMETERS|KIND|LABEL\n")
     except (
         OSError,
         TypeError,
