@@ -71,7 +71,7 @@ class AppFixture(unittest.TestCase):
             query = query.replace("$1", chip).replace("$2", feature)
             command = ["jq", "-c", query]
         else:
-            table = config["ExternalTable/HomeLab.Hardware.Sensors"]
+            table = config["ExternalTable/LMSensors.Sensors"]
             pipeline = shlex.split(table["Command"])
             first = pipeline.index("|") + 1
             command = pipeline[first:]

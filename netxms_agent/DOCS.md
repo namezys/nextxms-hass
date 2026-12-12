@@ -83,8 +83,23 @@ sensor_filter: |
     end
 ```
 
-With this filter, query `LMSensors.Value(cpu,mean)` in NetXMS. The same row appears in `HomeLab.Hardware.Sensors`.
+With this filter, query `LMSensors.Value(cpu,mean)` in NetXMS. The same row appears in `LMSensors.Sensors`.
 The app checks jq syntax at startup. If the filter fails during collection, that sample has no sensor values.
+
+## Enable automatic sensor discovery
+
+1. Enable a sensor profile and start the app.
+2. Configure the HAOS node in NetXMS for agent polling.
+3. Download [haos-sensors.xml][template] from this repository.
+4. Open **Import Configuration** in NetXMS and import the XML file.
+5. Check for **Hardware > HAOS Sensors** in Templates and `HAOSSensorInstances` in the script library.
+6. Wait for automatic binding and instance discovery. Check the node in **Data Collection**.
+
+The template binds to each NetXMS agent node that returns a nonempty `LMSensors.Sensors` table.
+The template keeps its binding if the table becomes unavailable.
+The discovery script groups rows by `KIND`. NetXMS creates a data collection item (DCI) for each discovered sensor.
+Each DCI uses `PARAMETERS` in `LMSensors.Value({instance})` and `LABEL` in its description.
+Temperature DCIs use °C. Fan speed DCIs use rpm. Both use the server defaults for polling and retention.
 
 ## Verify metrics
 
@@ -95,21 +110,21 @@ If you configured a shared secret, you can test with the agent connection in the
 nxget 192.0.2.10 System.Uptime
 nxget 192.0.2.10 System.ProcessCount
 nxget -l 192.0.2.10 PhysicalDisk.Devices
-nxget -T 192.0.2.10 HomeLab.Hardware.Sensors
+nxget -T 192.0.2.10 LMSensors.Sensors
 nxget 192.0.2.10 'LMSensors.Value(coretemp-isa-0000,temp1_input)'
 ```
 
 The last command shows an example from **Auto** mode. Use the `PARAMETERS` value from your discovery table
 as the arguments to `LMSensors.Value`. Configure the data collection item as a float.
 
-If your NetXMS server has the HomeLab `lm-sensors` template, bind it to the node manually. Its automatic binding
-checks for the native LMSENSORS subagent. The agent caches raw `sensors -j` output every 10 seconds in the `sensors` data provider.
+The agent caches raw `sensors -j` output every 10 seconds in the `sensors` data provider.
 For each `LMSensors.Value(chip,id)` request, the agent runs the profile on that cache with its built-in jq engine.
 Use `sensors(keys)` to list chip names in the cached JSON. NetXMS controls the data collection interval.
 
-Each request for `HomeLab.Hardware.Sensors` runs `sensors -j` again. The jq command uses the same profile for discovery.
+Each request for `LMSensors.Sensors` runs `sensors -j` again. The jq command uses the same profile for discovery.
 A new sensor can appear in the table before the next cache update.
 
 SMART availability depends on the drive and controller. Check supported disks with `PhysicalDisk.Devices`.
 
 [netxms-config]: https://docs.netxms.org/admin/7.0/agents/configuration/
+[template]: https://raw.githubusercontent.com/namezys/nextxms-hass/main/templates/haos-sensors.xml

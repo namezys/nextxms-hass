@@ -23,7 +23,7 @@ SENSOR_CONFIG = (
     'LMSensors.Value(*)=include "profile" {search:"/run/netxms"}; '
     'first(sensors | select(.parameters == "$1,$2") | .value)\n'
     "LMSensors.Value(*).dataType=float\n"
-    "\n[ExternalTable/HomeLab.Hardware.Sensors]\n"
+    "\n[ExternalTable/LMSensors.Sensors]\n"
     "Command=/usr/bin/sensors -j 2>/dev/null | /usr/bin/jq -r -L /run/netxms "
     "'include \"profile\"; discovery_table'\n"
     "InstanceColumns=PARAMETERS\n"

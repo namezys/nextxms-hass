@@ -10,6 +10,9 @@
 4. Select **NetXMS Agent** and install it.
 5. Follow the [configuration guide](netxms_agent/DOCS.md) before you start the app.
 
+Import the [HAOS Sensors template](templates/haos-sensors.xml) into NetXMS for automatic sensor discovery.
+See the [template setup guide](netxms_agent/DOCS.md#enable-automatic-sensor-discovery).
+
 See the [sensor profile catalog](netxms_agent/profiles/README.md) for available profiles.
 
 ## Development credit

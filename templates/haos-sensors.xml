@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <formatVersion>5</formatVersion>
+  <nxslVersionV5>true</nxslVersionV5>
+  <templates>
+    <template id="1">
+      <guid>ab89260d-0b53-4039-a835-7e480ec34a0d</guid>
+      <name>HAOS Sensors</name>
+      <path>
+        <element id="1">Hardware</element>
+      </path>
+      <dataCollection>
+        <dci id="1">
+          <guid>8e2a39b7-da7c-4c64-a3e0-e1aa5d2fd72a</guid>
+          <name>LMSensors.Value({instance})</name>
+          <description>Temperature [{instance-name}]</description>
+          <origin>1</origin>
+          <dataType>5</dataType>
+          <unitName>°C</unitName>
+          <instanceDiscoveryMethod>5</instanceDiscoveryMethod>
+          <instanceDiscoveryData>HAOSSensorInstances(Temperature)</instanceDiscoveryData>
+        </dci>
+        <dci id="2">
+          <guid>2cd7ff03-e25b-4c29-bfd2-4460286755d1</guid>
+          <name>LMSensors.Value({instance})</name>
+          <description>Fan speed [{instance-name}]</description>
+          <origin>1</origin>
+          <dataType>5</dataType>
+          <unitName>rpm</unitName>
+          <instanceDiscoveryMethod>5</instanceDiscoveryMethod>
+          <instanceDiscoveryData>HAOSSensorInstances(FanSpeed)</instanceDiscoveryData>
+        </dci>
+      </dataCollection>
+      <filter autoBind="true" autoUnbind="false"><![CDATA[
+if (classof($object) != "Node" || !$object.isAgent)
+   return false;
+
+table = $object.readAgentTable("LMSensors.Sensors");
+return table != null && table.rowCount > 0;
+]]></filter>
+    </template>
+  </templates>
+  <scripts>
+    <script id="1">
+      <guid>cc308a92-246a-4da9-b079-e3b9c9009e5e</guid>
+      <name>HAOSSensorInstances</name>
+      <code><![CDATA[
+table = $object.readAgentTable("LMSensors.Sensors");
+if (table == null)
+   return null;
+
+instances = {};
+for (row = 0; row < table.rowCount; row++)
+{
+   if (table.get(row, "KIND") == $1)
+      instances[table.get(row, "PARAMETERS")] = table.get(row, "LABEL");
+}
+return instances;
+]]></code>
+    </script>
+  </scripts>
+</configuration>
