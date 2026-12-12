@@ -1,12 +1,11 @@
-import io
+import json
+import os
+import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
 
-import sensors
-import start
+APP = Path(__file__).resolve().parents[1] / "netxms_agent"
 
 SNAPSHOT = {
     "applesmc-isa-0300": {
@@ -33,66 +32,82 @@ SNAPSHOT = {
 
 
 class AppTest(unittest.TestCase):
-    """Check configuration and NetXMS sensor output."""
+    """Check the shell entry point and the sensor provider."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.runtime = Path(directory.name)
-        self.model = self.runtime / "model"
-        self.custom = self.runtime / "sensors.json"
-        self.filter = self.runtime / "sensors.jq"
+        self.root = Path(directory.name)
+        self.runtime = self.root / "run"
+        self.model = self.root / "model"
+        self.options = self.root / "options.json"
+        self.filter = self.root / "sensors.jq"
         self.model.write_text("Macmini7,1\n")
-        self.enterContext(patch.object(start, "RUNTIME", self.runtime))
-        self.enterContext(patch.object(start, "MODEL_FILE", self.model))
-        self.enterContext(patch.object(start, "CUSTOM_FILE", self.custom))
-        self.enterContext(patch.object(start, "CUSTOM_FILTER", self.filter))
-        self.enterContext(patch.object(sensors, "RUNTIME", self.runtime))
+        for name in ("start.sh", "collect-sensors.sh"):
+            source = (APP / name).read_text()
+            replacements = {
+                "app=/usr/local/libexec/netxms": f'app="{APP}"',
+                "runtime=/run/netxms": f'runtime="{self.runtime}"',
+                "/data/options.json": str(self.options),
+                "/config/sensors.jq": str(self.filter),
+                "/sys/class/dmi/id/product_name": str(self.model),
+                'mkdir -p "$runtime" /data/netxms': 'mkdir -p "$runtime"',
+                "/usr/bin/nxagentd": "true",
+            }
+            for first, second in replacements.items():
+                source = source.replace(first, second)
+            (self.root / name).write_text(source)
+        self.create_command("sensors", 'printf "%s\n" "$SNAPSHOT"')
+        self.create_command("timeout", 'shift\nexec "$@"')
+
+    def create_command(self, name: str, command: str):
+        """Install a test command in the temporary command path."""
+        executable = self.root / name
+        executable.write_text("#!/bin/sh\n" + command + "\n")
+        executable.chmod(0o700)
+
+    def start(self, **options: object) -> subprocess.CompletedProcess[str]:
+        """Run the app entry point with a test configuration."""
+        self.options.write_text(
+            json.dumps({"servers": ["192.0.2.1"], **options})
+        )
+        return subprocess.run(
+            ["bash", self.root / "start.sh"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def collect(self, snapshot: dict[str, object]) -> list[str]:
+        """Query the provider with one sensor snapshot."""
+        result = subprocess.run(
+            ["bash", self.root / "collect-sensors.sh"],
+            env={
+                **os.environ,
+                "PATH": f"{self.root}:{os.environ['PATH']}",
+                "SNAPSHOT": json.dumps(snapshot),
+            },
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout.splitlines()
 
     def test_connections(self):
-        options = {
-            "servers": ["192.0.2.1", "2001:db8::1"],
-            "shared_secret": "a'b#${value}",
-        }
-        config = start.agent_config(options)
+        result = self.start(
+            servers=["192.0.2.1", "2001:db8::1"], shared_secret="a'b#${value}"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = (self.runtime / "nxagentd.conf").read_text()
         self.assertIn("Servers=192.0.2.1,2001:db8::1\n", config)
         self.assertIn("ListenAddress=*\nListenPort=4700\n", config)
         self.assertIn("RequireAuthentication=yes\n", config)
         self.assertIn("SharedSecret='a''b#${value}'\n", config)
-        with self.assertRaises(ValueError):
-            start.agent_config({"servers": []})
-
-    def test_custom_source(self):
-        self.custom.write_text('{"model":"Macmini7,1","sensors":[]}')
-        config = '{"sensors":[]}'
-        multiline = '{\n  "sensors": []\n}'
-        for value in (config, multiline):
-            options = {"sensor_profile": "custom", "sensor_config": value}
-            self.assertEqual(start.select_profile(options), {"sensors": []})
-        options = {"sensor_profile": "custom", "sensor_config": " "}
-        self.assertEqual(start.select_profile(options)["model"], "Macmini7,1")
-        self.assertIsNone(start.select_profile({"sensor_profile": "auto"}))
-        self.assertEqual(
-            start.configure_sensors({"sensor_profile": "off"}), ""
-        )
-
-    def test_invalid_profiles_disable_sensors(self):
-        self.model.write_text("Macmini8,1\n")
-        for options in (
-            {"sensor_profile": "custom"},
-            {"sensor_profile": "custom", "sensor_config": "bad JSON"},
-            {"sensor_profile": "custom", "sensor_config": "{}"},
-            {"sensor_profile": "macmini7_1"},
-        ):
-            with (
-                self.subTest(options=options),
-                self.assertLogs(level="WARNING"),
-            ):
-                self.assertEqual(start.configure_sensors(options), "")
+        self.assertNotEqual(self.start(servers=[]).returncode, 0)
 
     def test_macmini_provider(self):
-        config = start.configure_sensors({"sensor_profile": "macmini7_1"})
-        self.assertIn("sensors.py:10", config)
+        result = self.start(sensor_profile="macmini7_1")
+        self.assertEqual(result.returncode, 0, result.stderr)
         data = {
             "apple-smc,ambient": ("Temperature", "Enclosure ambient", 40.5),
             "apple-smc,logic-board": (
@@ -115,12 +130,13 @@ class AppTest(unittest.TestCase):
             "coretemp-isa-0000,Core 0": ("Temperature", "CPU core 0", 48.5),
             "coretemp-isa-0000,Core 1": ("Temperature", "CPU core 1", 48),
         }
-        output = io.StringIO()
-        with (
-            patch.object(sensors, "read_snapshot", return_value=SNAPSHOT),
-            redirect_stdout(output),
-        ):
-            sensors.main()
+        self.assertCountEqual(
+            self.collect(SNAPSHOT),
+            [
+                f"LMSensors.Value({key})={value}"
+                for key, (_, _, value) in data.items()
+            ],
+        )
         table = (self.runtime / "sensor-table").read_text().splitlines()
         self.assertEqual(table[0], "PARAMETERS|KIND|LABEL")
         self.assertCountEqual(
@@ -130,88 +146,69 @@ class AppTest(unittest.TestCase):
                 for key, (kind, label, _) in data.items()
             ],
         )
-        self.assertCountEqual(
-            output.getvalue().splitlines(),
-            [
-                f"LMSensors.Value({key})={value}"
-                for key, (_, _, value) in data.items()
-            ],
-        )
 
     def test_auto_and_no_sensors(self):
-        start.configure_sensors({"sensor_profile": "auto"})
-        rows = list(sensors.sensor_rows(SNAPSHOT))
+        self.assertEqual(self.start().returncode, 0)
         self.assertIn(
-            (
-                "coretemp-isa-0000,temp4_input",
-                "Temperature",
-                "coretemp-isa-0000 Other",
-                99,
-            ),
-            rows,
+            "LMSensors.Value(coretemp-isa-0000,temp4_input)=99",
+            self.collect(SNAPSHOT),
         )
-        with (
-            patch.object(sensors, "read_snapshot", return_value={}),
-            redirect_stdout(io.StringIO()) as output,
-        ):
-            sensors.main()
-        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(self.collect({}), [])
         self.assertEqual(
-            (self.runtime / "sensor-table").read_text(), sensors.TABLE_HEADER
+            (self.runtime / "sensor-table").read_text(),
+            "PARAMETERS|KIND|LABEL\n",
         )
 
-    def test_custom_jq_prefers_inline_and_supports_mean(self):
+    def test_custom_prefers_inline_and_supports_mean(self):
         self.filter.write_text("[]")
-        options = {
-            "sensor_profile": "custom_jq",
-            "sensor_filter": """
+        result = self.start(
+            sensor_profile="custom",
+            sensor_filter="""
                 [."coretemp-isa-0000" | to_entries[]
                  | select(.key | startswith("Core "))
                  | .value[] | numbers] as $cores
                 | [{parameters:"cpu,mean", kind:"Temperature",
                     label:"Mean core temperature", value:($cores|add/length)}]
             """,
-        }
-        self.assertIn("sensors.py:10", start.configure_sensors(options))
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            list(sensors.sensor_rows(SNAPSHOT)),
-            [("cpu,mean", "Temperature", "Mean core temperature", 48.25)],
+            self.collect(SNAPSHOT), ["LMSensors.Value(cpu,mean)=48.25"]
         )
-        self.assertIn(
-            "sensors.py:10",
-            start.configure_sensors({"sensor_profile": "custom_jq"}),
-        )
-        self.assertEqual(list(sensors.sensor_rows(SNAPSHOT)), [])
+        self.assertEqual(self.start(sensor_profile="custom").returncode, 0)
+        self.assertEqual(self.collect(SNAPSHOT), [])
 
-    def test_invalid_jq_disables_collection(self):
-        options = {"sensor_profile": "custom_jq", "sensor_filter": "["}
-        with self.assertLogs(level="WARNING"):
-            self.assertEqual(start.configure_sensors(options), "")
+    def test_disabled_profiles_keep_main_agent(self):
+        self.model.write_text("Macmini8,1\n")
+        for options in (
+            {"sensor_profile": "custom"},
+            {"sensor_profile": "custom", "sensor_filter": "["},
+            {"sensor_profile": "macmini7_1"},
+            {"sensor_profile": "off"},
+        ):
+            with self.subTest(options=options):
+                result = self.start(**options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                config = (self.runtime / "nxagentd.conf").read_text()
+                self.assertNotIn("ExternalMetricProvider", config)
 
     def test_jq_runtime_error_clears_previous_table(self):
-        options = {
-            "sensor_profile": "custom_jq",
-            "sensor_filter": """
+        result = self.start(
+            sensor_profile="custom",
+            sensor_filter="""
                 if has("coretemp-isa-0000") then
                   [{parameters:"cpu,temp", kind:"Temperature",
                     label:"CPU temperature", value:49}]
                 else error("No CPU readings")
                 end
             """,
-        }
-        start.configure_sensors(options)
-        with (
-            patch.object(sensors, "read_snapshot", return_value=SNAPSHOT),
-            redirect_stdout(io.StringIO()),
-        ):
-            sensors.main()
-        with (
-            patch.object(sensors, "read_snapshot", return_value={}),
-            redirect_stdout(io.StringIO()) as output,
-            self.assertLogs(level="WARNING"),
-        ):
-            sensors.main()
-        self.assertEqual(output.getvalue(), "")
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            (self.runtime / "sensor-table").read_text(), sensors.TABLE_HEADER
+            self.collect(SNAPSHOT), ["LMSensors.Value(cpu,temp)=49"]
+        )
+        self.assertEqual(self.collect({}), [])
+        self.assertEqual(
+            (self.runtime / "sensor-table").read_text(),
+            "PARAMETERS|KIND|LABEL\n",
         )

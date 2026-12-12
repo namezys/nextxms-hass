@@ -13,10 +13,7 @@ configuration:
     description: Use the same secret in the NetXMS node properties.
   sensor_profile:
     name: Sensor profile
-    description: Select auto, macmini7_1, custom, custom_jq, or off.
-  sensor_config:
-    name: Custom sensor configuration
-    description: Enter the full JSON profile for custom mode. Leave this blank to use sensors.json.
+    description: Select auto, macmini7_1, custom, or off.
   sensor_filter:
     name: Custom jq filter
-    description: Enter the jq filter for custom_jq mode. Leave this blank to use sensors.jq.
+    description: Enter the jq filter for custom mode. Leave this blank to use sensors.jq.

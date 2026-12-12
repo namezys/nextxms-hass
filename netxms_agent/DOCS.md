@@ -24,9 +24,8 @@ Enable **Start on boot** after you verify the configuration. Restart the app aft
 | `listen_address` | `*` | Listen on all host interfaces or enter a local address. |
 | `listen_port` | `4700` | Set the TCP port for direct agent connections. |
 | `shared_secret` | Unset | Set the secret that the agent requires from each allowed server. Use the same secret in NetXMS. |
-| `sensor_profile` | `auto` | Select `auto`, `macmini7_1`, `custom`, `custom_jq`, or `off`. |
-| `sensor_config` | Unset | Paste a complete JSON profile for `custom` mode. |
-| `sensor_filter` | Unset | Paste a jq filter for `custom_jq` mode. |
+| `sensor_profile` | `auto` | Select `auto`, `macmini7_1`, `custom`, or `off`. |
+| `sensor_filter` | Unset | Paste a jq profile for `custom` mode. |
 
 The agent requires protocol encryption and assigns allowed servers the NetXMS `Servers` access level. The agent
 keeps its identity and local database in `/data/netxms`. See the [NetXMS agent settings][netxms-config].
@@ -36,49 +35,17 @@ keeps its identity and local database in `/data/netxms`. See the [NetXMS agent s
 - **Auto** (`auto`) discovers temperatures and fan speeds from `sensors -j`. Use the chip name and input key
   in `LMSensors.Value`. For example, use `LMSensors.Value(coretemp-isa-0000,temp1_input)`.
 - **Mac mini** (`macmini7_1`) enables the [Macmini7,1 profile](profiles/README.md#macmini71).
-- **Custom** (`custom`) uses the complete profile from `sensor_config` or `sensors.json`.
-- **Custom jq** (`custom_jq`) runs a [jq filter](#write-a-jq-filter) on the full sensor snapshot.
+- **Custom** (`custom`) runs your [jq profile](#write-a-jq-profile) on the full sensor snapshot.
 - **Off** (`off`) disables sensor collection.
 
-In **Custom** mode, use one of these methods:
+## Write a jq profile
 
-- Paste a complete, single-line JSON profile in **Custom sensor configuration**. Enable optional settings
-  in the configuration form if the field is hidden.
-- Select **Edit in YAML** from the configuration menu. Use a YAML literal block for a multiline JSON profile.
+Select `custom`. Paste a single-line filter in **Custom jq filter** or use **Edit in YAML** for a multiline filter.
+To load a file, clear `sensor_filter` and copy a complete `sensors.jq` into `app_configs/<app_id>`.
+Use Samba, SSH, or a file editor with access to that folder. Restart the app after changes.
 
-  ```yaml
-  sensor_profile: custom
-  sensor_config: |
-    {
-      "sensors": [
-        {
-          "chip": "coretemp-isa-0000",
-          "id": "cpu-package",
-          "kind": "Temperature",
-          "label": "CPU package",
-          "sources": [
-            {"chip": "coretemp-isa-0000", "feature": "Package id 0"}
-          ]
-        }
-      ]
-    }
-  ```
-
-- Clear `sensor_config` to use a file. Copy a complete profile as `sensors.json` into `app_configs/<app_id>`.
-  Use Samba, SSH, or a file editor with access to that folder. Inside the app, the file is `/config/sensors.json`.
-
-Text in `sensor_config` has priority over the file. The app checks only the selected source. If that source is
-missing, invalid, or specifies a different host model, the app logs the reason and runs the agent without sensors.
-
-Each sensor contains a metric `chip` and `id`, a display `label`, a `kind`, and one or more `sources`. Match the
-source `chip` and `feature` to the names in `sensors -j`. Names are case-sensitive. Use `Temperature` for degrees
-Celsius or `FanSpeed` for RPM. The app uses the highest available reading for each sensor. Set `positive_only`
-to `true` for a sensor to use only positive readings. Set the optional top-level `model` to require an exact DMI match.
-
-## Write a jq filter
-
-Select `custom_jq`. Paste a single-line filter in **Custom jq filter** or use **Edit in YAML** for a multiline filter.
-To load a file, clear `sensor_filter` and copy `sensors.jq` into `app_configs/<app_id>`. Restart the app after changes.
+The app gives text in `sensor_filter` priority over the file. If the selected profile is missing or has a syntax error,
+the app logs the reason and runs the agent without sensors.
 
 The filter receives the full JSON object from `sensors -j`. Return one array of objects. Each object needs a unique
 `parameters` value in the form `chip,id`, a `kind` of `Temperature` or `FanSpeed`, a `label`, and a numeric `value`.
@@ -87,7 +54,7 @@ Return an empty array when the snapshot has no usable values. Use degrees Celsiu
 This example reports the mean of the available CPU core temperatures:
 
 ```yaml
-sensor_profile: custom_jq
+sensor_profile: custom
 sensor_filter: |
   [(."coretemp-isa-0000" // {}) | to_entries[]
    | select(.key | startswith("Core "))

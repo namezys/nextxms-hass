@@ -1,11 +1,11 @@
 # Sensor profile catalog
 
-Select a built-in profile in **Configuration**. To modify one, copy its full JSON into a
-[custom profile](../DOCS.md#configure-sensors).
+Select a built-in profile in **Configuration**. To modify one, copy the complete jq file into a
+[custom profile](../DOCS.md#write-a-jq-profile).
 
 | Profile | Setting | Hardware |
 | ------- | ------- | -------- |
-| [Macmini7,1](macmini7_1.json) | `macmini7_1` | Intel Mac mini with DMI model `Macmini7,1` |
+| [Macmini7,1](macmini7_1.jq) | `macmini7_1` | Intel Mac mini with DMI model `Macmini7,1` |
 
 ## Macmini7,1
 

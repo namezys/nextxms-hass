@@ -27,6 +27,5 @@ schema:
   listen_address: str
   listen_port: port
   shared_secret: password?
-  sensor_profile: list(auto|macmini7_1|custom|custom_jq|off)
-  sensor_config: str?
+  sensor_profile: list(auto|macmini7_1|custom|off)
   sensor_filter: str?
